@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<title>Alacrán vivo</title>
+<meta name="claude:search" content="Un alacrán esquelético animado que persigue tu dedo sobre fondo negro. Camina, mueve la cola y abre las pinzas.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden;overscroll-behavior:none}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+button{position:fixed;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));background:#000;color:#aaa;border:1px solid #444;border-radius:20px;padding:10px 16px;font:14px sans-serif}
+</style></head><body>
+<canvas id="c" aria-label="Alacrán que sigue tu dedo"></canvas>
+<button id="b">Pantalla completa</button>
+<script>
+const c=document.getElementById('c'),x=c.getContext('2d'),b=document.getElementById('b');
+let W,H,u;
+function size(){const d=Math.min(devicePixelRatio||1,2);W=c.clientWidth;H=c.clientHeight;c.width=W*d;c.height=H*d;x.setTransform(d,0,0,d,0,0);u=Math.min(W,H)/400}
+addEventListener('resize',size);size();
+b.onclick=()=>{const p=document.documentElement.requestFullscreen?.();p?.catch(()=>{});b.hidden=true};
+
+const N=38,P=[];
+for(let i=0;i<N;i++)P.push({x:W/2,y:H/2+i*5*u});
+let head=-Math.PI/2,speed=0,T={x:W/2,y:H/3},last=-9,t=0,down=false;
+function touch(e){T.x=e.clientX;T.y=e.clientY;last=t}
+c.onpointerdown=e=>{down=true;touch(e)};
+c.onpointermove=e=>{if(down||e.pointerType=='mouse')touch(e)};
+c.onpointerup=c.onpointercancel=()=>down=false;
+
+const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
+const at=(p,a,l)=>({x:p.x+Math.cos(a)*l,y:p.y+Math.sin(a)*l});
+const dirs=new Array(N).fill(head);
+const legs=[];
+[4,7,10,13].forEach((s,i)=>[-1,1].forEach(side=>legs.push({s,i,side,f:null,k:1,from:null,g:(i+(side>0))%2})));
+
+function rest(L){const a=dirs[L.s]+L.side*[0.7,1.25,1.85,2.35][L.i];return at(P[L.s],a,[46,52,54,58][L.i]*u)}
+
+const S=[];
+function burst(p,n){for(let i=0;i<n&&S.length<150;i++){const a=Math.random()*7,v=(40+Math.random()*130)*u;S.push({x:p.x,y:p.y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,l:.35})}}
+function bolt(a,b,j){
+  const pts=[a];for(let i=1;i<7;i++)pts.push({x:a.x+(b.x-a.x)*i/7+(Math.random()-.5)*j*u,y:a.y+(b.y-a.y)*i/7+(Math.random()-.5)*j*u});pts.push(b);
+  x.shadowColor='#00d9ff';x.shadowBlur=14;line(pts,2.6,.35);line(pts,1,.95);
+}
+function fx(hands){
+  if(Math.random()<.45||down)bolt(hands[0],hands[1],16);
+  if(down){bolt(hands[0],T,22);bolt(hands[1],T,22);burst(T,1)}
+  if(Math.random()<.12){const i=2+Math.random()*24|0;bolt(P[i],P[i+8],26)}
+  if(Math.random()<.08)burst(P[N-1],5);
+  for(const o of [0,.5]){const i=(t*1.1+o)%1*(N-1)|0;x.shadowColor='#00d9ff';x.shadowBlur=22;dot(P[i],4.5)}
+  for(let i=S.length-1;i>=0;i--){const s=S[i];s.l-=.016;if(s.l<=0){S.splice(i,1);continue}s.x+=s.vx*.016;s.y+=s.vy*.016;x.shadowBlur=8;line([s,{x:s.x-s.vx*.03,y:s.y-s.vy*.03}],1.4,s.l*2.8)}
+}
+
+function update(dt){
+  t+=dt;
+  if(!down&&t-last>4){T.x=W/2+Math.sin(t*.37)*W*.33;T.y=H/2+Math.sin(t*.53+1)*H*.3}
+  const dx=T.x-P[0].x,dy=T.y-P[0].y,d=Math.hypot(dx,dy);
+  const stop=48*u,want=d>stop?Math.min(230*u,(d-stop)*2.6):0;
+  speed+=(want-speed)*Math.min(1,dt*6);
+  if(d>12*u){const df=wrap(Math.atan2(dy,dx)-head);head+=Math.max(-4*dt,Math.min(4*dt,df))}
+  const go=head+Math.sin(t*11)*.22*Math.min(1,speed/(90*u));
+  P[0]=at(P[0],go,speed*dt);
+  let prev=head;
+  for(let i=1;i<N;i++){
+    let a=Math.atan2(P[i-1].y-P[i].y,P[i-1].x-P[i].x);
+    let bend=Math.max(-.2,Math.min(.2,wrap(a-prev)));
+    if(i>20)bend+=Math.sin(t*2.2-i*.22)*.012;
+    a=prev+bend;dirs[i]=a;prev=a;
+    P[i]=at(P[i-1],a+Math.PI,(i<18?5.6:5)*u);
+  }
+  dirs[0]=head;
+  const busy=[0,0];legs.forEach(L=>{if(L.k<1)busy[L.g]++});
+  for(const L of legs){
+    const r=rest(L);
+    if(!L.f)L.f=r;
+    if(L.k<1){
+      L.k=Math.min(1,L.k+dt/(speed>100*u?.09:.14));
+      const e=L.k*L.k*(3-2*L.k);
+      L.f={x:L.from.x+(r.x-L.from.x)*e,y:L.from.y+(r.y-L.from.y)*e};
+      if(L.k==1)burst(L.f,3);
+    }else{
+      const off=Math.hypot(r.x-L.f.x,r.y-L.f.y);
+      if((off>22*u&&!busy[1-L.g])||off>44*u){L.from=L.f;L.k=0;busy[L.g]++}
+    }
+  }
+}
+
+function line(pts,w,al=1){
+  x.beginPath();pts.forEach((p,i)=>i?x.lineTo(p.x,p.y):x.moveTo(p.x,p.y));
+  x.lineWidth=w*u;x.strokeStyle=`rgba(235,238,240,${al})`;x.stroke();
+}
+function dot(p,r){x.beginPath();x.arc(p.x,p.y,r*u,0,7);x.fillStyle='#fff';x.fill()}
+function knee(a,b,l1,l2,side){
+  const d=Math.max(1,Math.min(Math.hypot(b.x-a.x,b.y-a.y),l1+l2-.1));
+  const g=Math.acos(Math.max(-1,Math.min(1,(l1*l1+d*d-l2*l2)/(2*l1*d))));
+  return at(a,Math.atan2(b.y-a.y,b.x-a.x)+side*g,l1);
+}
+
+function draw(){
+  x.fillStyle='#000';x.fillRect(0,0,W,H);
+  x.lineCap=x.lineJoin='round';x.shadowColor='#00d9ff';x.shadowBlur=9;const hands=[];
+  for(const L of legs){
+    const a=P[L.s],k=knee(a,L.f,32*u,34*u,L.side*(L.i<2?1:-1));
+    const lift=L.k<1?Math.sin(L.k*Math.PI):0;
+    line([a,k],2.6);line([k,L.f],1.7);dot(k,2.2+lift);dot(L.f,1.5+lift);
+  }
+  for(const s of [-1,1]){
+    const br=Math.sin(t*2.5+s)*4*u;
+    const sh=at(P[2],head+s*1.5,8*u);
+    const hand=at(at(P[0],head,34*u+br),head+s*1.57,30*u);
+    const el=knee(sh,hand,30*u,30*u,s);
+    hands.push(hand);
+    line([sh,el,hand],3);dot(el,3);dot(hand,3.2);
+    const d=Math.hypot(T.x-P[0].x,T.y-P[0].y);
+    const open=.55+(d<70*u?Math.abs(Math.sin(t*9))*.6:Math.sin(t*1.7+s)*.18);
+    const m=at(hand,head,11*u);
+    x.beginPath();x.arc(m.x,m.y,11*u,head+open,head+Math.PI*2-open);x.lineWidth=2.8*u;x.stroke();
+  }
+  line(P,2.4);
+  for(let i=1;i<N-1;i++){
+    const w=i<4?8:i<18?15-Math.abs(i-9)*.7:Math.max(1.8,7-(i-18)*.27);
+    const n=dirs[i]+1.5708,back=dirs[i]+Math.PI;
+    const l=at(at(P[i],n,w*u),back,w*.35*u),r=at(at(P[i],n,-w*u),back,w*.35*u);
+    x.beginPath();x.moveTo(l.x,l.y);x.quadraticCurveTo(P[i].x+Math.cos(dirs[i])*3*u,P[i].y+Math.sin(dirs[i])*3*u,r.x,r.y);
+    x.lineWidth=(i<18?2:1.5)*u;x.strokeStyle='rgba(235,238,240,.85)';x.stroke();
+    if(i%3==0)dot(P[i],1.8);
+  }
+  const h=at(P[0],head,5*u);
+  line([at(P[1],head+1.57,9*u),h,at(P[1],head-1.57,9*u),P[3],at(P[1],head+1.57,9*u)],2);
+  for(const s of [-1,1])dot(at(P[0],head+s*.9,5*u),2);
+  const e=P[N-1],a=dirs[N-1]+Math.PI;
+  const q=at(e,a+.8,10*u),z=at(q,a+2.2,9*u);
+  line([e,q,z],2.2);dot(e,3.5);dot(z,1.3);
+  fx(hands);
+}
+const A={x:W*.25,y:H*.75,a:0,v:0},F=[];
+for(let i=0;i<4;i++)for(const s of [-1,1])F.push({i,s,f:null,k:1,from:null,g:(i+(s>0))%2});
+function spider(dt){
+  const act=down||t-last<4;
+  const tx=act?T.x:W/2+Math.cos(t*.43+2)*W*.34, ty=act?T.y:H/2+Math.sin(t*.31+4)*H*.34;
+  const d=Math.hypot(tx-A.x,ty-A.y);
+  A.v+=((d>65*u?Math.min(170*u,(d-65*u)*2):0)-A.v)*Math.min(1,dt*5);
+  if(d>15*u)A.a+=Math.max(-3*dt,Math.min(3*dt,wrap(Math.atan2(ty-A.y,tx-A.x)-A.a)));
+  A.x+=Math.cos(A.a)*A.v*dt;A.y+=Math.sin(A.a)*A.v*dt;
+  const ox=A.x-P[6].x,oy=A.y-P[6].y,o=Math.hypot(ox,oy)||1;
+  if(o<110*u){const p=(110*u-o)*dt*3/o;A.x+=ox*p;A.y+=oy*p}
+  x.shadowColor='#ff0022';x.shadowBlur=10;
+  const busy=[0,0];F.forEach(L=>{if(L.k<1)busy[L.g]++});
+  for(const L of F){
+    const r=at(A,A.a+L.s*[.5,1.15,1.95,2.6][L.i],[62,56,54,64][L.i]*u);
+    if(!L.f)L.f=r;
+    if(L.k<1){
+      L.k=Math.min(1,L.k+dt/.11);
+      L.f={x:L.from.x+(r.x-L.from.x)*L.k,y:L.from.y+(r.y-L.from.y)*L.k};
+      if(L.k==1)burst(L.f,2);
+    }else{const off=Math.hypot(r.x-L.f.x,r.y-L.f.y);if((off>20*u&&!busy[1-L.g])||off>45*u){L.from=L.f;L.k=0;busy[L.g]++}}
+    const hip=at(A,A.a+L.s*(.6+L.i*.55),9*u),k=knee(hip,L.f,36*u,38*u,L.s*(L.i<2?1:-1));
+    const mid={x:(k.x+L.f.x)/2+Math.cos(A.a+L.s*1.57)*9*u,y:(k.y+L.f.y)/2+Math.sin(A.a+L.s*1.57)*9*u};
+    line([hip,k],4.2);line([k,mid],2.6);line([mid,L.f],1.3);dot(k,3);dot(mid,2);
+    for(const [a,b] of [[hip,k],[k,mid]]){const g=Math.atan2(b.y-a.y,b.x-a.x);for(let j=1;j<6;j++){const p={x:a.x+(b.x-a.x)*j/6,y:a.y+(b.y-a.y)*j/6};line([p,at(p,g+(j%2?1:-1)*.9,(6+j%3*2)*u)],.8,.7)}}
+    const toe=Math.atan2(L.f.y-mid.y,L.f.x-mid.x);line([L.f,at(L.f,toe+L.s*1.1,7*u)],1.2);
+  }
+  const oval=(p,rx,ry)=>{x.beginPath();x.ellipse(p.x,p.y,rx*u,ry*u,A.a,0,7);x.fillStyle='#14001f';x.fill();x.lineWidth=2*u;x.strokeStyle='#eadcff';x.stroke()};
+  const beat=Math.pow(Math.max(0,Math.sin(t*4)),8)*2;
+  const ab=at(A,A.a+Math.PI,27*u);
+  for(let j=0;j<34;j++){const g=j*.185,p={x:ab.x+Math.cos(A.a)*Math.cos(g)*24*u-Math.sin(A.a)*Math.sin(g)*(19+beat)*u,y:ab.y+Math.sin(A.a)*Math.cos(g)*24*u+Math.cos(A.a)*Math.sin(g)*(19+beat)*u};line([p,at(p,A.a+g+(j%2?.3:-.3),(7+j%3*3)*u)],.9,.7)}
+  oval(ab,24+beat,19+beat);oval(A,14,12);
+  const sk=(f,s)=>({x:ab.x+Math.cos(A.a)*f*u-Math.sin(A.a)*s*u,y:ab.y+Math.sin(A.a)*f*u+Math.cos(A.a)*s*u});
+  const red=(p,r)=>{x.shadowColor='#ff0022';x.shadowBlur=14;x.beginPath();x.arc(p.x,p.y,r*u,0,7);x.fillStyle='#ff1a2e';x.fill()};
+  x.beginPath();[[9,0],[6,9],[-2,10],[-5,5],[-13,5],[-13,-5],[-5,-5],[-2,-10],[6,-9]].forEach(([f,s],j)=>{const p=sk(f,s);j?x.lineTo(p.x,p.y):x.moveTo(p.x,p.y)});x.closePath();x.fillStyle='#8a0014';x.fill();
+  x.fillStyle='#000';for(const s of [-4,4]){const p=sk(1,s);x.beginPath();x.arc(p.x,p.y,2.8*u,0,7);x.fill()}
+  for(const s of [-2.5,0,2.5])line([sk(-8,s),sk(-13,s)],.8,.8);
+  const gape=Math.abs(Math.sin(t*(down?14:3)));
+  for(const s of [-1,1]){
+    const q=at(A,A.a+s*.4,13*u),m=at(q,A.a+s*(.15+gape*.5),11*u),tip=at(m,A.a-s*(1.2-gape*.5),10*u);
+    line([q,m],4.5);line([m,tip],2);
+    const f=(t*.9+(s>0?.5:0))%1;red({x:tip.x,y:tip.y+f*f*22*u},1.8*(1-f));
+    red(at(A,A.a+s*.25,9*u),2.8);red(at(A,A.a+s*.65,10*u),1.8);red(at(A,A.a+s*1,8*u),1.3);red(at(A,A.a+s*.35,4*u),1.1);
+  }
+}
+let prevT;
+function loop(now){const dt=Math.min(.033,(now-(prevT??now))/1000);prevT=now;update(dt);draw();spider(dt);requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+</script></body></html>
