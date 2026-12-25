@@ -1,0 +1,118 @@
+name: Crear APK
+on: [push, workflow_dispatch]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Armar el proyecto
+        run: |
+          mkdir -p app/src/main/java/com/fondo/alacran app/src/main/res/xml app/src/main/assets
+          cp alacran.html app/src/main/assets/
+
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          EOF
+
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.5.2' }
+          android {
+            namespace 'com.fondo.alacran'
+            compileSdk 34
+            defaultConfig { applicationId 'com.fondo.alacran'; minSdk 24; targetSdk 34; versionCode 1; versionName '1.0' }
+          }
+          EOF
+
+          cat > app/src/main/res/xml/fondo.xml <<'EOF'
+          <wallpaper xmlns:android="http://schemas.android.com/apk/res/android"/>
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <application android:label="Alacran vivo">
+              <activity android:name=".Main" android:exported="true">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+              <service android:name=".Fondo" android:exported="true" android:permission="android.permission.BIND_WALLPAPER">
+                <intent-filter><action android:name="android.service.wallpaper.WallpaperService"/></intent-filter>
+                <meta-data android:name="android.service.wallpaper" android:resource="@xml/fondo"/>
+              </service>
+            </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/java/com/fondo/alacran/Main.java <<'EOF'
+          package com.fondo.alacran;
+          import android.app.*;
+          import android.app.WallpaperManager;
+          import android.content.*;
+          import android.os.Bundle;
+          public class Main extends Activity {
+            protected void onCreate(Bundle b) {
+              super.onCreate(b);
+              Intent i = new Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER);
+              i.putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT, new ComponentName(this, Fondo.class));
+              startActivity(i);
+              finish();
+            }
+          }
+          EOF
+
+          cat > app/src/main/java/com/fondo/alacran/Fondo.java <<'EOF'
+          package com.fondo.alacran;
+          import android.app.Presentation;
+          import android.hardware.display.*;
+          import android.service.wallpaper.WallpaperService;
+          import android.view.*;
+          import android.webkit.*;
+          public class Fondo extends WallpaperService {
+            public Engine onCreateEngine() { return new Motor(); }
+            class Motor extends Engine {
+              VirtualDisplay pantalla; Presentation capa; WebView web;
+              public void onCreate(SurfaceHolder h) { super.onCreate(h); setTouchEventsEnabled(true); }
+              public void onSurfaceChanged(SurfaceHolder h, int f, int w, int alto) {
+                cerrar();
+                DisplayManager dm = (DisplayManager) getSystemService(DISPLAY_SERVICE);
+                pantalla = dm.createVirtualDisplay("alacran", w, alto, getResources().getDisplayMetrics().densityDpi, h.getSurface(), 0);
+                capa = new Presentation(Fondo.this, pantalla.getDisplay());
+                web = new WebView(capa.getContext());
+                web.setBackgroundColor(0xff000000);
+                web.getSettings().setJavaScriptEnabled(true);
+                web.setWebViewClient(new WebViewClient() {
+                  public void onPageFinished(WebView v, String url) {
+                    v.evaluateJavascript("document.getElementById('b').hidden=true", null);
+                  }
+                });
+                web.loadUrl("file:///android_asset/alacran.html");
+                capa.setContentView(web);
+                capa.show();
+              }
+              public void onTouchEvent(MotionEvent e) { if (web != null) web.dispatchTouchEvent(e); }
+              public void onVisibilityChanged(boolean v) { if (web != null) { if (v) web.onResume(); else web.onPause(); } }
+              public void onSurfaceDestroyed(SurfaceHolder h) { cerrar(); super.onSurfaceDestroyed(h); }
+              void cerrar() {
+                if (capa != null) capa.dismiss();
+                if (web != null) web.destroy();
+                if (pantalla != null) pantalla.release();
+                capa = null; web = null; pantalla = null;
+              }
+            }
+          }
+          EOF
+      - run: gradle :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: alacran-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
